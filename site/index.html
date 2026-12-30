@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spoon ml: how much does this spoon hold?</title>
+<meta name="description" content="Two photos of a kitchen spoon next to a bank card give a quick estimate of how many millilitres it holds.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <p class="name">Spoon ml</p>
+  <h1>How much does this spoon hold?</h1>
+  <p class="lead">Teaspoons from 25 kitchens held anything from 2.5 to 7.3 ml, not the 5 ml that a label means. Take two photos next to a bank card for a quick estimate, or use water and a ruler for a good one.</p>
+  <p class="quiet">The photos stay on your device. Any card of bank card size works; cover or turn it so that no number shows.</p>
+</header>
+<main>
+  <figure><figcaption><b>1. From above</b>Spoon and card flat on coloured paper.</figcaption><canvas id="c0" role="img" aria-label="Photo from above"></canvas><label class="btn">Choose photo 1<input type="file" id="f0" accept="image/*"></label></figure>
+  <figure><figcaption><b>2. From the side</b>Turn the spoon on its edge until the inside is just hidden. Tip to the same side as in photo 1.</figcaption><canvas id="c1" role="img" aria-label="Photo from the side"></canvas><label class="btn">Choose photo 2<input type="file" id="f1" accept="image/*"></label></figure>
+</main>
+<section class="answer"><div class="fields"><label class="f">Thickness of the edge, mm<input id="wall" type="number" min="0.3" max="8" step="0.5" value="1" inputmode="decimal"></label></div><div id="result" aria-live="polite"></div></section>
+<section class="notes">
+  <h2>The good way: water and a ruler</h2>
+  <p>Pour ten level spoonfuls into a glass with straight walls. Measure how wide the glass is inside and how high the water stands.</p>
+  <div class="fields"><label class="f">Spoonfuls<input id="n" type="number" min="1" value="10" inputmode="numeric"></label><label class="f">Inside width, mm<input id="d" type="number" min="1" inputmode="decimal"></label><label class="f">Water height, mm<input id="h" type="number" min="1" inputmode="decimal"></label></div>
+  <p id="water" aria-live="polite"></p>
+  <h2>Before you trust a spoon</h2>
+  <ul><li>For medicine, use the syringe, cup or spoon that came with it. If it is lost, a pharmacy can give you one. Do not dose with a kitchen spoon because of this page.</li><li>The photo estimate can be far off for spoons with a thick or curved edge.</li><li>Level means the liquid does not bulge over the edge. A heaped spoon of powder holds much more.</li></ul>
+</section>
+<script type="module" src="app.js"></script>
+</body>
+</html>

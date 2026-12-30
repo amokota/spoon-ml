@@ -1,0 +1,5 @@
+# the page needs nothing; these are for the tests and measurements
+pytest
+numpy>=2
+opencv-python
+trimesh

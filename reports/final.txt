@@ -1,0 +1,7 @@
+42 spoons, 84 pairs of photos, 1.2 to 25.6 ml; answered 73 {'card': 11}
+all                73: error typical 15.2%, nine of ten below 57.7%, average +11.4%
+wall under 3 mm    51: error typical 14.0%, nine of ten below 49.7%, average +9.5%
+thicker            22: error typical 20.8%, nine of ten below 71.3%, average +15.8%
+inside the range shown (.67 to 1.26 of the result): 78%
+taking every spoon for 5 ml: error typical 44.8%, nine of ten below 141.3%
+against 5 ml: called wrong 96% of 48 that are more than 30% off, 40% of 10 that are less than 10% off

@@ -1,0 +1,56 @@
+// Two photos of a spoon with a bank card next to it -> how many millilitres it holds, filled level.
+import { CARD, apply, findCard, homography, orderCard } from "./card.js"; import { fill, lab, otsu, parts, surface, unshadowed } from "./blob.js";
+const Q = .3;                                                                              // millimetres per pixel of the flattened photo
+/** Photo -> outline of the spoon in millimetres, seen from straight above. view: distance of the camera in mm. */
+export function look(img, quad) {
+  const q = quad ? orderCard(quad) : findCard(img.data, img.w, img.h)?.quad; if (!q) return { problem: "card" };
+  const side = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), px = (side(q[0], q[1]) + side(q[2], q[3])) / 2, view = Math.max(img.w, img.h) * .78 * CARD.w / px;                 // an ordinary phone lens
+  const toMm = homography(q, [[0, 0], [CARD.w, 0], [CARD.w, CARD.h], [0, CARD.h]]), toPx = homography([[0, 0], [CARD.w, 0], [CARD.w, CARD.h], [0, CARD.h]], q), ends = [[0, 0], [img.w, 0], [img.w, img.h], [0, img.h]].map(([x, y]) => apply(toMm, x, y));
+  const lim = 260, clampBox = v => Math.min(lim + 90, Math.max(-lim, v)), xs = ends.map(e => clampBox(e[0])).sort((a, b) => a - b), ys = ends.map(e => clampBox(e[1])).sort((a, b) => a - b), X0 = xs[1] + 1, X1 = xs[2] - 1, Y0 = ys[1] + 1, Y1 = ys[2] - 1, w = Math.round((X1 - X0) / Q), h = Math.round((Y1 - Y0) / Q); if (!(w > 100 && h > 100)) return { problem: "card" };
+  const flat = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let r = 0, g = 0, b = 0; for (const [i, j] of [[.25, .25], [.75, .25], [.25, .75], [.75, .75]]) { const [u, v] = apply(toPx, X0 + (x + i) * Q, Y0 + (y + j) * Q), k = (Math.min(img.h - 1, Math.max(0, Math.round(v - .5))) * img.w + Math.min(img.w - 1, Math.max(0, Math.round(u - .5)))) * 4; r += img.data[k]; g += img.data[k + 1]; b += img.data[k + 2]; } const o = (y * w + x) * 4; flat[o] = r / 4; flat[o + 1] = g / 4; flat[o + 2] = b / 4; flat[o + 3] = 255; }
+  // Paint the card out with the colour of the paper around it.
+  const inCard = (x, y, m) => { const a = X0 + (x + .5) * Q, b = Y0 + (y + .5) * Q; return a > -m && a < CARD.w + m && b > -m && b < CARD.h + m; }, near = [[], [], []]; for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (inCard(x, y, 7) && !inCard(x, y, 3)) for (let c = 0; c < 3; c++) near[c].push(flat[(y * w + x) * 4 + c]); const paper = near.map(a => a.sort((m, n) => m - n)[a.length >> 1] ?? 128); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inCard(x, y, 3)) for (let c = 0; c < 3; c++) flat[(y * w + x) * 4 + c] = paper[c];
+  const P = lab({ w, h, data: flat }), S = surface(P, w, h), mid = S.at(w / 2, h / 2); if (Math.hypot(mid[1], mid[2]) < 12) return { problem: "paper", quad: q };       // on grey paper a shadow and steel look the same
+  const D = unshadowed(P, S, w, h), D1 = D.slice(); for (let i = 0; i < D.length; i++) { const x = i % w, y = (i - x) / w; if (inCard(x, y, 3)) D1[i] = 0; } const top = D1.reduce((a, b) => Math.max(a, b), 0); if (top < 8) return { problem: "contrast", quad: q };
+  const find = t => { const M = new Uint8Array(w * h); for (let i = 0; i < M.length; i++) M[i] = D1[i] > t ? 1 : 0; return parts(close(M, w, h, 3), w, h).filter(p => p.px.length * Q * Q > 250).map(p => fill(p, w)).sort((a, b) => b.px.length - a.px.length)[0]; };
+  let s = find(Math.max(Math.min(otsu(D1, Math.min(top, 90)), 20), S.noise * 3, 6)); if (!s) return { problem: "spoon", quad: q }; const own = Float32Array.from(s.px, i => D1[i]).sort()[s.px.length >> 1]; s = find(Math.max(own * .5, S.noise * 2.5, 5)) ?? s;                          // the edge is half-way between spoon and paper
+  const own1 = new Uint8Array(w * h), edge = []; for (const i of s.px) own1[i] = 1; for (const i of s.px) if (!(own1[i - 1] && own1[i + 1] && own1[i - w] && own1[i + w])) edge.push(apply(toPx, X0 + (i % w + .5) * Q, Y0 + (Math.floor(i / w) + .5) * Q));
+  return { quad: q, view, w, h, px: s.px, edge, toPx, cut: s.l < 2 || s.t < 2 || s.r > w - 3 || s.b > h - 3 };
+}
+function close(M, w, h, r) { const run = (A, v) => { const B = A.slice(); for (let y = 0; y < h; y++) for (let x = 0, last = -1e9; x < w; x++) { if (A[y * w + x] === v) last = x; else if (x - last <= r) B[y * w + x] = v; } for (let y = 0; y < h; y++) for (let x = w - 1, last = 1e9; x >= 0; x--) { if (A[y * w + x] === v) last = x; else if (last - x <= r) B[y * w + x] = v; } const C = B.slice(); for (let x = 0; x < w; x++) { for (let y = 0, last = -1e9; y < h; y++) { if (B[y * w + x] === v) last = y; else if (y - last <= r) C[y * w + x] = v; } for (let y = h - 1, last = 1e9; y >= 0; y--) { if (B[y * w + x] === v) last = y; else if (last - y <= r) C[y * w + x] = v; } } return C; }; return run(run(M, 1), 0); }
+
+/** Lowest and highest point of the shape along an axis: {lo, hi} every Q mm, starting at the end where the axis points from. */
+function along(px, w, ox, oy, c, s) { const lo = new Map(), hi = new Map(); let a = 1e9, b = -1e9; for (const i of px) { const x = i % w - ox, y = Math.floor(i / w) - oy, u = Math.round(x * c + y * s), v = y * c - x * s; if (u < a) a = u; if (u > b) b = u; if (!(lo.get(u) <= v)) lo.set(u, v); if (!(hi.get(u) >= v)) hi.set(u, v); } const L = [], H = []; for (let u = a; u <= b; u++) { L.push(lo.has(u) ? lo.get(u) : L.at(-1)); H.push(hi.has(u) ? hi.get(u) : H.at(-1)); } return { lo: L, hi: H, from: a }; }
+function axis(px, w) { let mx = 0, my = 0; for (const i of px) { mx += i % w; my += Math.floor(i / w); } mx /= px.length; my /= px.length; let a = 0, b = 0, d = 0; for (const i of px) { const x = i % w - mx, y = Math.floor(i / w) - my; a += x * x; b += x * y; d += y * y; } const t = .5 * Math.atan2(2 * b, a - d); return { mx, my, c: Math.cos(t), s: Math.sin(t) }; }
+const smooth = (a, r) => a.map((_, i) => { let s = 0, n = 0; for (let j = Math.max(0, i - r); j <= Math.min(a.length - 1, i + r); j++) { s += a[j]; n++; } return s / n; });
+
+/** Photo from above -> width of the bowl in mm, every Q mm, from the tip to the neck. */
+export function bowl(v) {
+  let { mx, my, c, s } = axis(v.px, v.w), best = null; for (const d of [1, -1]) { const { lo, hi } = along(v.px, v.w, mx, my, c * d, s * d), W = smooth(hi.map((x, i) => x - lo[i] + 1), 2), n = Math.round(W.length * .55), m = Math.max(...W.slice(0, n)); if (!best || m > best.m) best = { m, W, d, lo, hi }; }
+  const W = best.W.map(x => x * Q), tip = [-c * best.d, -s * best.d], at = W.indexOf(Math.max(...W.slice(0, Math.round(W.length * .6)))); let neck = at; while (neck < W.length - 1 && W[neck] > W[at] * .45) neck++; return { width: W.slice(0, neck), wide: W[at], long: neck * Q, whole: W.length * Q, closed: neck < W.length - 1, tip };
+}
+/** Photo from the side -> height of the rim and of the bottom in mm, from the tip to the neck; the rim is up. */
+export function profile(v, long, tip) {
+  let { mx, my, c, s } = axis(v.px, v.w); const span = Math.round(long / Q); if (c * tip[0] + s * tip[1] > 0) { c = -c; s = -s; }                       // start at the tip, which points the same way in both photos
+  for (let round = 0; round < 4; round++) {                                                 // turn the axis until the rim, from tip to neck, lies along it
+    const { lo, hi } = along(v.px, v.w, mx, my, c, s), n = Math.min(span, lo.length - 1), bulge = (a, sg) => { let m = 0; for (let i = 0; i < n; i++) m = Math.max(m, sg * (a[i] - (a[2] + (a[n - 1] - a[2]) * i / n))); return m; }, up = bulge(lo, -1) < bulge(hi, 1) ? lo : hi, t = Math.atan2(up[n - 1] - up[2], n - 3), C = c * Math.cos(t) - s * Math.sin(t), S = s * Math.cos(t) + c * Math.sin(t); c = C; s = S;
+  }
+  const { lo, hi } = along(v.px, v.w, mx, my, c, s), n = Math.min(span, lo.length - 1), bulge = (a, sg) => { let m = 0; for (let i = 0; i < n; i++) m = Math.max(m, sg * (a[i] - (a[2] + (a[n - 1] - a[2]) * i / n))); return m; }, flip = bulge(lo, -1) < bulge(hi, 1); return { rim: (flip ? lo.map(x => -x) : hi.map(x => x + 1)).slice(0, n).map(x => x * Q), base: (flip ? hi.map(x => -x - 1) : lo).slice(0, n).map(x => x * Q) };
+}
+/** The straight water line that holds most: it may touch the rim but not cross it. The first millimetre at the tip is too round to judge. */
+export function waterline(rim, base, wall) { let best = -1, line = null; const skip = Math.round(1 / Q); for (let k = -30; k <= 30; k++) { const m = k * .015; let b = 1e9; rim.forEach((r, i) => { if (i >= skip) b = Math.min(b, r - m * i * Q); }); let a = 0; rim.forEach((_, i) => a += Math.max(0, m * i * Q + b - base[i] - wall)); if (a > best) { best = a; line = { m, b }; } } return line; }
+export const RANGE = [.67, 1.26];                                                          // nine of ten practice measurements had a true volume between these parts of the result
+const SHAPE = .544;                                                                       // how round a bowl is, fitted on 45 practice spoons
+/** Width from above, rim and bottom from the side, all in mm every Q mm -> millilitres. */
+export function volume({ width, rim, base }, wall) {
+  const T = wall * .7, { m, b } = waterline(rim, base, T); let v = 0, deep = 0; rim.forEach((r, i) => { const w = width[Math.min(width.length - 1, i)] ?? 0, d = Math.max(0, m * i * Q + b - base[i] - T) * Math.cos(Math.atan(m)), whole = Math.max(.01, r - base[i] - T); v += SHAPE * Math.max(0, w - 2 * T) * Math.min(1, d / whole) * d * Q; deep = Math.max(deep, d); }); return { ml: v / 1000, deep };
+}
+/** Both photos -> {ml, long, wide, deep} or {problem, photo}. */
+export function spoon(above, beside, { wall = 1, quads = [] } = {}) {
+  const a = look(above, quads[0]), b = look(beside, quads[1]); if (a.problem) return { problem: a.problem, photo: 1, a, b }; if (b.problem) return { problem: b.problem, photo: 2, a, b };
+  const T = wall, w0 = bowl(a); if (!w0.closed || w0.whole < w0.long * 1.25) return { problem: "handle", photo: 1, a, b }; const turn = v => { const [x0, y0] = apply(v.toPx, 0, 0), [x1, y1] = apply(v.toPx, 10, 0), l = Math.hypot(x1 - x0, y1 - y0); return [(x1 - x0) / l, (y1 - y0) / l]; }, [p, q] = turn(a), [m, n] = turn(b), X = w0.tip[0] * p - w0.tip[1] * q, Y = w0.tip[0] * q + w0.tip[1] * p, tip = [X * m + Y * n, Y * m - X * n], s0 = profile(b, w0.long, tip), high = Math.max(...s0.rim.map((r, i) => r - s0.base[i]));
+  // The rim is higher than the paper, so it looks bigger than the card: from above by the depth, from the side by half the width.
+  const ka = 1 - Math.min(high, 25) / a.view, kb = 1 - w0.wide / 2 / b.view, width = w0.width.map(x => x * ka), long = w0.long * ka, side = profile(b, long / kb, tip), one = x => x.map(y => y * kb), raw = { width, rim: one(side.rim), base: one(side.base), wall: T }, r = volume(raw, T); return { ml: r.ml, raw, deep: r.deep, long, wide: w0.wide * ka, a, b, problem: r.deep < 2 ? "side" : null, photo: 2 };
+}
+/** The exact way: level spoonfuls of water in a straight glass, measured with a ruler in mm. */
+export function water(count, across, high) { const f = (n, d, h) => Math.PI / 4 * d * d * h / n / 1000; return count > 0 && across > 0 && high > 0 ? { ml: f(count, across, high), low: f(count, across - 1, high - 1), high: f(count, across + 1, high + 1) } : null; }
